@@ -90,7 +90,7 @@ export class LobbyUI {
     if (!party) return;
     $('party-code').textContent = party.code;
     $('party-kind').textContent = this.net.hosting
-      ? 'Online party hosted in your browser: share the code. Keep this tab open and in front during the match.'
+      ? 'Online party hosted in your browser: share the code. Keep this tab open during the match.'
       : this.net.remote ? 'Online party: connected to the host'
       : this.net.mode === 'p2p' ? 'Offline party: play with bots'
       : party.isPublic ? 'Public party (Find Party)' : 'Private party: share the code';
