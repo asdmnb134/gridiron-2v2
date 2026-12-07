@@ -36,7 +36,59 @@ async function loadAssets() {
   return { template, ballModel };
 }
 
+// ---- fullscreen: the HUD button toggles it; a match start enters it automatically ----
+// Browsers only allow fullscreen right after a click or key press, so if the match start
+// itself can't (e.g. a guest whose match was started by the host), the first click or key
+// press in the match does it.
+const fsBtn = $('btn-fullscreen');
+const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const fsWanted = () => localStorage.getItem('gridiron.fullscreen') !== '0';
+function enterFullscreen() {
+  if (isFullscreen()) return Promise.resolve();
+  const el = document.documentElement;
+  try {
+    if (el.requestFullscreen) return el.requestFullscreen({ navigationUI: 'hide' });
+    el.webkitRequestFullscreen?.();
+  } catch { /* not allowed right now */ }
+  return Promise.resolve();
+}
+function exitFullscreen() {
+  if (!isFullscreen()) return;
+  (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+}
+function syncFsButton() {
+  const on = isFullscreen();
+  fsBtn.classList.toggle('on', on);
+  fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
+  fsBtn.setAttribute('aria-label', fsBtn.title);
+}
+let fsPending = false;
+function autoFullscreen() {
+  if (!canFullscreen || !fsWanted() || isFullscreen()) return;
+  fsPending = true;
+  enterFullscreen().then(() => { if (isFullscreen()) fsPending = false; }).catch(() => {});
+}
+const fsOnGesture = (e) => {
+  if (!fsPending || !game || fsBtn.contains(e.target)) return;
+  fsPending = false;
+  enterFullscreen().catch(() => {});
+};
+window.addEventListener('pointerdown', fsOnGesture, true);
+window.addEventListener('keydown', fsOnGesture, true);
+fsBtn.classList.toggle('hidden', !canFullscreen);
+fsBtn.onclick = () => {
+  fsPending = false;
+  const on = !isFullscreen();
+  localStorage.setItem('gridiron.fullscreen', on ? '1' : '0'); // the button sets the auto preference
+  if (on) enterFullscreen().catch(() => {}); else exitFullscreen();
+  fsBtn.blur(); // keep Space/keys for the game
+};
+document.addEventListener('fullscreenchange', syncFsButton);
+document.addEventListener('webkitfullscreenchange', syncFsButton);
+
 function startGame(msg) {
+  autoFullscreen();
   if (game) game.dispose();
   game = new Game({ world, net, template: assets.template, ballModel: assets.ballModel, roster: msg.roster, sfx });
   game.onOver = (gs) => showOver(gs);
