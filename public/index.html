@@ -16,10 +16,29 @@
 </head>
 <body>
   <div id="view"></div>
-  <button id="btn-fullscreen" type="button" title="Fullscreen" aria-label="Fullscreen">
-    <svg class="fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
-    <svg class="fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
-  </button>
+  <div id="corner">
+    <button id="btn-settings" class="corner-btn" type="button" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/></svg>
+    </button>
+    <button id="btn-fullscreen" class="corner-btn" type="button" title="Fullscreen" aria-label="Fullscreen">
+      <svg class="fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+      <svg class="fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
+    </button>
+  </div>
+
+  <!-- Settings -->
+  <div id="settings" class="hidden" role="dialog" aria-labelledby="settings-title">
+    <div class="settings-panel">
+      <div class="settings-head"><h2 id="settings-title">Settings</h2><button id="settings-close" class="btn tiny ghost" type="button">Close</button></div>
+      <label class="set-row"><span>Crowd<small>Turn the fans off for more speed</small></span><input id="set-fans" type="checkbox" class="switch" aria-label="Crowd" /></label>
+      <label class="set-row"><span>Auto resolution<small>Lowers the resolution when the game runs slow</small></span><input id="set-auto" type="checkbox" class="switch" aria-label="Auto resolution" /></label>
+      <div class="set-row col">
+        <span>Resolution <b id="set-res-val"></b><small>Lower = faster, higher = sharper</small></span>
+        <input id="set-res" type="range" min="0.5" max="2" step="0.05" aria-label="Resolution" />
+      </div>
+      <div id="set-stats" class="muted small"></div>
+    </div>
+  </div>
 
 
   <!-- Loading -->

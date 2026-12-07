@@ -113,6 +113,8 @@ Networking: each client simulates its own player locally (instant controls) and 
 
 ## Performance
 
+- **Settings** (gear button, top right, on every screen): turn the crowd off, and set the resolution yourself or leave it on automatic. Saved in the browser.
+
 - The crowd is about 0.4M triangles (it was 9.3M with full character models), the whole frame under 1M.
 - `world.js` adapts the resolution: it lowers the pixel ratio when frames take over 21 ms and raises it again (up to the screen's, max 1.5) after a few smooth seconds.
 - One 1024 shadow map with PCF filtering; only players, ball and goal posts cast shadows.

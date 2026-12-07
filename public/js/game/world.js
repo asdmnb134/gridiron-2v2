@@ -12,6 +12,8 @@ export class World {
     this.prCap = Math.min(window.devicePixelRatio || 1, 1.5);
     this.pr = Math.min(this.prCap, 1.25);
     this.perf = { last: 0, sum: 0, n: 0, good: 0 };
+    this.autoRes = true;  // settings can turn this off and pick a fixed resolution
+    this.fps = 0;
     renderer.setPixelRatio(this.pr);
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -103,16 +105,24 @@ export class World {
     if (p.n < 45) return;
     const avg = p.sum / p.n;
     p.sum = 0; p.n = 0;
+    this.fps = 1000 / avg;
+    if (!this.autoRes) return;
     let pr = this.pr;
     if (avg > 21) { pr = Math.max(0.6, pr - (avg > 30 ? 0.2 : 0.1)); p.good = 0; }
     else if (avg < 17.5) { if (++p.good >= 3) { pr = Math.min(this.prCap, pr + 0.1); p.good = 0; } }
     else p.good = 0;
-    if (Math.abs(pr - this.pr) > 0.01) {
-      this.pr = pr;
-      this.renderer.setPixelRatio(pr);
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-    }
+    if (Math.abs(pr - this.pr) > 0.01) this.applyPixelRatio(pr);
   }
+
+  applyPixelRatio(pr) {
+    this.pr = pr;
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  // settings: fixed resolution (pixel ratio, 1 = one pixel per CSS pixel) or automatic
+  setResolution(pr) { this.applyPixelRatio(Math.min(2, Math.max(0.5, pr))); }
+  setAutoResolution(on) { this.autoRes = on; this.perf.good = 0; }
 
   render(t) {
     this.adapt(performance.now());

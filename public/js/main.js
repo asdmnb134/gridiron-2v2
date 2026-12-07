@@ -8,11 +8,13 @@ import { Game } from './game/game.js';
 import { Sfx } from './game/audio.js';
 import { TEAM_INFO } from '../shared/constants.js';
 import { recordResult } from './game/hud.js';
+import { initSettings } from './ui/settings.js';
 
 const $ = (id) => document.getElementById(id);
 const setLoad = (p, text) => { $('load-fill').style.width = `${Math.round(p * 100)}%`; if (text) $('load-text').textContent = text; };
 
 const world = new World($('view'));
+initSettings(world);
 const net = new Net();
 const lobby = new LobbyUI(net);
 const sfx = new Sfx();

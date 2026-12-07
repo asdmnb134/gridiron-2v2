@@ -301,6 +301,7 @@ export function buildStadium(scene) {
   scene.add(group);
   return {
     group, scoreboards: [scoreboard, scoreboard2], fanCount: fanSpots.length,
+    setFansVisible(v) { fans.forEach((f) => { f.visible = v; }); },
     setExcitement(v) { fanUniforms.uExcite.value = v; },
     update(t) { fanUniforms.uTime.value = t; },
   };
