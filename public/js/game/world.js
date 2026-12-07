@@ -7,13 +7,18 @@ import { buildStadium } from './stadium.js';
 export class World {
   constructor(container) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    // resolution scale: starts moderate, then adapt() lowers it when frames run slow and raises
+    // it again when there is headroom (up to the screen's own pixel ratio, max 1.5)
+    this.prCap = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.pr = Math.min(this.prCap, 1.25);
+    this.perf = { last: 0, sum: 0, n: 0, good: 0 };
+    renderer.setPixelRatio(this.pr);
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(renderer.domElement);
     this.renderer = renderer;
 
@@ -37,7 +42,7 @@ export class World {
     const key = new THREE.DirectionalLight(0xfff3e0, 2.6);
     key.position.set(30, 60, 25);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(1024, 1024);
     const sc = key.shadow.camera;
     sc.left = -28; sc.right = 28; sc.top = 28; sc.bottom = -28; sc.near = 10; sc.far = 160;
     key.shadow.bias = -0.0004;
@@ -86,7 +91,31 @@ export class World {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
+  // Dynamic resolution: average the frame time over ~45 frames; above 21 ms (under ~48 fps)
+  // render fewer pixels, and after 3 smooth windows (under 17.5 ms) render more again.
+  adapt(now) {
+    const p = this.perf;
+    if (p.last) {
+      const dt = now - p.last;
+      if (dt < 250) { p.sum += dt; p.n++; } // ignore tab switches and loading stalls
+    }
+    p.last = now;
+    if (p.n < 45) return;
+    const avg = p.sum / p.n;
+    p.sum = 0; p.n = 0;
+    let pr = this.pr;
+    if (avg > 21) { pr = Math.max(0.6, pr - (avg > 30 ? 0.2 : 0.1)); p.good = 0; }
+    else if (avg < 17.5) { if (++p.good >= 3) { pr = Math.min(this.prCap, pr + 0.1); p.good = 0; } }
+    else p.good = 0;
+    if (Math.abs(pr - this.pr) > 0.01) {
+      this.pr = pr;
+      this.renderer.setPixelRatio(pr);
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+  }
+
   render(t) {
+    this.adapt(performance.now());
     this.stadium.update(t);
     this.sky.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);

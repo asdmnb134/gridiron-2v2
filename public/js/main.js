@@ -4,7 +4,6 @@ import { LobbyUI, showScreen, toast } from './ui/lobby.js';
 import { World } from './game/world.js';
 import { loadCharacterTemplate } from './game/character.js';
 import { loadBallModel } from './game/ball.js';
-import { loadFanKit } from './game/fans.js';
 import { Game } from './game/game.js';
 import { Sfx } from './game/audio.js';
 import { TEAM_INFO } from '../shared/constants.js';
@@ -27,11 +26,7 @@ async function loadAssets() {
   const template = await loadCharacterTemplate('assets/player.glb', (p) => setLoad(0.05 + p * 0.7));
   setLoad(0.8, 'Loading football…');
   const ballModel = await loadBallModel('assets/ball.glb');
-  setLoad(0.9, 'Filling the stands…');
-  try {
-    const fans = world.stadium.setFans(await loadFanKit());
-    console.info(`crowd: ${fans} fans`);
-  } catch (e) { console.warn('3D crowd unavailable, keeping the simple crowd', e); }
+  console.info(`crowd: ${world.stadium.fanCount} fans`);
   setLoad(1, 'Ready');
   return { template, ballModel };
 }

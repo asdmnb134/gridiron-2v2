@@ -24,6 +24,9 @@ export class Game {
     this.sfx = sfx;
     this.scene = world.scene;
     this.camera = world.camera;
+    // ball cam: after my throw the camera chases the ball (V toggles, remembered)
+    this.ballCamOn = localStorage.getItem('gridiron.ballcam') !== '0';
+    this.ballCam = null;
     this.myId = net.id;
     this.players = new Map();
     for (const info of roster) {
@@ -120,7 +123,7 @@ export class Game {
     }
     for (const pv of this.players.values()) pv.hasBall = gs.holder === pv.id && gs.ballState === 'held';
     this.world.lines.update(gs);
-    if (gs.phase === 'presnap' && prev?.phase !== 'presnap') this.ball.state = 'held';
+    if (gs.phase === 'presnap' && prev?.phase !== 'presnap') { this.ball.state = 'held'; this.ballCam = null; }
     if (gs.over && gs.phase === 'over') this.onOver?.(gs);
   }
 
@@ -362,6 +365,12 @@ export class Game {
     if (inp.down('ArrowRight')) this.cam.yawOffset -= 1.7 * dt;
     if (inp.consumePressed('KeyR')) this.cam.yawOffset = 0;
     if (inp.consumePressed('KeyH')) this.hud.toggleHelp();
+    if (inp.consumePressed('KeyV')) {
+      this.ballCamOn = !this.ballCamOn;
+      localStorage.setItem('gridiron.ballcam', this.ballCamOn ? '1' : '0');
+      if (!this.ballCamOn) this.ballCam = null;
+      this.hud.feed(`Ball cam ${this.ballCamOn ? 'on' : 'off'}`);
+    }
     this.cam.zoom = clamp(this.cam.zoom + inp.wheel * 0.08, 0.6, 1.7);
     this.cam.yaw = (TEAM_DIR[this.me.team] > 0 ? Math.PI / 2 : -Math.PI / 2) + this.cam.yawOffset;
 
@@ -541,6 +550,7 @@ export class Game {
     this.net.send('throw', { o, v, pid: this.pid });
     // predict locally right away; the server echo re-syncs the timeline
     this.ball.throwFrom(o, v, this.net.serverNow());
+    if (this.ballCamOn) this.ballCam = { hold: 1, dir: new THREE.Vector3(v[0], 0, v[2]).normalize() };
     this.me.throwT = 0;
     this.me.throwDur = 0.45 - 0.15 * L.power;
     this.me.hasBall = false;
@@ -588,6 +598,7 @@ export class Game {
   // ------------------------------------------------------------------ camera
   // Elevated chase camera: high and behind the player so the field ahead is visible.
   updateCamera(dt) {
+    if (this.updateBallCam(dt)) return;
     const L = this.local;
     const qbView = this.myRole === 'QB' && this.iHaveBall();
     const focus = this.me ? this.me.pos : new THREE.Vector3();
@@ -605,6 +616,29 @@ export class Game {
     const fov = 58 + Math.min(5, Math.hypot(L.vel.x, L.vel.z) * 0.4);
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * k; this.camera.updateProjectionMatrix(); }
     this.world.setFocus(focus);
+  }
+
+  // Ball cam: behind and above the ball, looking along its flight. Lingers a moment after the
+  // ball comes down or is caught, then the normal camera eases back to my player.
+  updateBallCam(dt) {
+    const bc = this.ballCam, b = this.ball;
+    if (!bc) return false;
+    const inAir = b.state === 'air' || b.state === 'pinned';
+    if (inAir) bc.hold = 1; else bc.hold -= dt;
+    if (bc.hold <= 0) { this.ballCam = null; return false; }
+    const bp = b.group.position;
+    if (b.state === 'air' && Math.hypot(b.v[0], b.v[2]) > 1) bc.dir.set(b.v[0], 0, b.v[2]).normalize();
+    const desired = _v2.copy(bp).addScaledVector(bc.dir, -6.5);
+    desired.y = Math.max(1.6, bp.y + 2.4);
+    const look = _v.copy(bp).addScaledVector(bc.dir, 3.5);
+    look.y = Math.max(0.3, bp.y * 0.85);
+    this.cam.pos.lerp(desired, 1 - Math.exp(-6 * dt));
+    this.cam.look.lerp(look, 1 - Math.exp(-14 * dt));
+    this.camera.position.copy(this.cam.pos);
+    this.camera.lookAt(this.cam.look);
+    if (Math.abs(this.camera.fov - 64) > 0.05) { this.camera.fov += (64 - this.camera.fov) * (1 - Math.exp(-4 * dt)); this.camera.updateProjectionMatrix(); }
+    this.world.setFocus(bp);
+    return true;
   }
 
   // ------------------------------------------------------------------ HUD
@@ -671,6 +705,7 @@ export class Game {
     }
 
     this.updateCamera(dt);
+    this.ball.updateTrail(this.camera);
     this.updateHud();
     this.sendState(dt);
     this.input.endFrame();
@@ -681,6 +716,7 @@ export class Game {
     for (const pv of this.players.values()) pv.dispose();
     this.ball.group.removeFromParent();
     this.ball.blob.removeFromParent();
+    this.ball.trail.dispose();
     this.preview.mesh.removeFromParent();
     this.preview.marker.removeFromParent();
     this.input.dispose();

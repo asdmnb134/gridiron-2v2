@@ -30,7 +30,7 @@ export function recordResult(score) {
 }
 
 const HELP = {
-  QB: [['WASD', 'Move'], ['Shift', 'Sprint'], ['Space', 'Hike / jump'], ['Mouse', 'Point where the ball lands'], ['Click', 'Throw'], ['E / Q', 'Power + / − (while aiming)'], ['E', 'Dive (after the throw)'], ['← / →', 'Rotate camera'], ['Wheel', 'Zoom']],
+  QB: [['WASD', 'Move'], ['Shift', 'Sprint'], ['Space', 'Hike / jump'], ['Mouse', 'Point where the ball lands'], ['Click', 'Throw'], ['E / Q', 'Power + / − (while aiming)'], ['E', 'Dive (after the throw)'], ['V', 'Ball cam on / off'], ['← / →', 'Rotate camera'], ['Wheel', 'Zoom']],
   WR: [['WASD', 'Move'], ['Shift', 'Sprint'], ['Space', 'Jump'], ['RMB / F', 'Hands up'], ['E', 'Dive'], ['← / →', 'Rotate camera'], ['Wheel', 'Zoom']],
   PR: [['WASD', 'Move'], ['Shift', 'Sprint'], ['Space', 'Jump (bat pass)'], ['RMB / F', 'Hands up / bat it'], ['E', 'Dive tackle (ragdoll)'], ['Contact', 'Tackle'], ['← / →', 'Rotate camera']],
   CB: [['WASD', 'Move'], ['Shift', 'Sprint'], ['Space', 'Jump'], ['RMB / F', 'Hands up'], ['E', 'Dive tackle (ragdoll)'], ['Contact', 'Tackle'], ['← / →', 'Rotate camera']],
@@ -78,24 +78,31 @@ export class Hud {
     // play clock: the auto-snap countdown before the snap
     set('sb-play', gs.phase === 'presnap' ? Math.max(0, Math.ceil(RULES.autoSnap - (now - gs.phaseStart))) : '');
     set('sb-down', gs.over ? 'FINAL' : downText(gs).toUpperCase());
-    const rec = teamRecords();
+    const rec = (this.rec ??= teamRecords()); // read once per match, not every frame
     set('sb-rec-a', rec.A.join('-'));
     set('sb-rec-b', rec.B.join('-'));
     set('ballon', `Ball on ${yardLabel(gs.los)}`);
   }
 
-  status(text) { $('status-line').textContent = text || ''; }
+  // the per-frame setters only touch the page when something changed
+  status(text) { text = text || ''; if (text !== this._status) { this._status = text; $('status-line').textContent = text; } }
 
   power(visible, p) {
+    const pct = visible ? Math.round(p * 100) : -1;
+    if (pct === this._power) return;
+    this._power = pct;
     $('power').classList.toggle('hidden', !visible);
     if (visible) {
-      $('power-fill').style.width = `${Math.round(p * 100)}%`;
-      $('power-pct').textContent = `${Math.round(p * 100)}%`;
+      $('power-fill').style.width = `${pct}%`;
+      $('power-pct').textContent = `${pct}%`;
     }
   }
 
-  crosshair(v) { $('crosshair').classList.toggle('hidden', !v); }
-  stamina(v) { $('stamina-fill').style.width = `${Math.round(v * 100)}%`; }
+  crosshair(v) { if (v !== this._cross) { this._cross = v; $('crosshair').classList.toggle('hidden', !v); } }
+  stamina(v) {
+    const pct = Math.round(v * 100);
+    if (pct !== this._stam) { this._stam = pct; $('stamina-fill').style.width = `${pct}%`; }
+  }
   // full controls panel, or a small "H · Controls" tag
   toggleHelp(show = !this.helpOpen) {
     this.helpOpen = show;
@@ -108,8 +115,8 @@ export class Hud {
     $('lock-prompt').textContent = v ? 'Mouse lock unavailable here: move the cursor to a screen edge to keep turning' : 'Click to control · Esc releases the mouse';
     $('lock-prompt').classList.toggle('fm', v);
   }
-  lockPrompt(v) { $('lock-prompt').classList.toggle('hidden', !v && !this._fm); }
-  net(text) { $('netinfo').textContent = text; }
+  lockPrompt(v) { const h = !v && !this._fm; if (h !== this._lock) { this._lock = h; $('lock-prompt').classList.toggle('hidden', h); } }
+  net(text) { if (text !== this._net) { this._net = text; $('netinfo').textContent = text; } }
 
   banner(text, sub = '', ms = 2200) {
     const b = $('banner');

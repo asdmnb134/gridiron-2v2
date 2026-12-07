@@ -51,6 +51,7 @@ In the lobby, click a position to take it, press **Ready**. The party leader's *
 | Space | QB: hike the ball pre-snap · everyone: jump |
 | Mouse (QB) | Point at the spot on the field where the ball should come down. The cursor is never captured |
 | E / Q (QB) | Before the throw: throw power up / down in 5% steps (hold to repeat). Power picks the speed; the arc is solved to land on the cursor. A red landing ring means the spot is out of range at this power |
+| V (QB) | Ball cam on / off |
 | Left click (QB) | Throw. The white curve previews the exact flight path |
 | RMB or F | Hands up (catching is automatic, see below) |
 | E (or C) | Dive: flings you forward as a ragdoll (diving catch / dive tackle). For the QB, E dives once the throw is gone or he is past the line |
@@ -63,6 +64,8 @@ In the lobby, click a position to take it, press **Ready**. The party leader's *
 - An open receiver catches almost everything (a little less with a defender close by) and can't be intercepted.
 - A defender alone in the passing lane can intercept it, bat it down, or miss it and let it sail on.
 - When both are in reach, the better-placed player usually wins: catch, interception or breakup.
+
+**Ball cam:** after you throw, the camera chases the ball with a glowing streak behind it, then eases back to your player once it is caught or lands. V turns it on or off (remembered).
 
 **Pass in the air:** a yellow dot marks where the ball will come down, with a ring around it that closes in on the dot as the ball drops. Players who can make a play on it see **GET READY** (offense) or **BALL IN THE AIR** (defense) over their head until the ball is caught or lands.
 
@@ -106,5 +109,11 @@ Networking: each client simulates its own player locally (instant controls) and 
 - `american-football-free-game-ready-3-lods/`: CC0 football by HighPSI Studios.
 - `public/assets/*.glb`: web-optimized copies (textures resized to 1K WebP, 26 MB → 4 MB). Rebuild with `npm run assets`; originals are never modified.
 - `public/dev/rig.html`: animation preview page for tuning the rig and poses.
-- `public/assets/fan-hi.glb` / `fan-lo.glb`: the crowd. Built from the player model by `scripts/build-fans.mjs` (part of `npm run assets`): helmet, face mask, chin strap, studs and socks removed, decimated with meshoptimizer to ~570 / ~200 triangles. At load, `fans.js` rigs them with the same procedural skeleton, bakes three standing poses (arms down, clapping, arms up), and draws ~23,000 fans instanced (lower bowl high detail, upper deck low detail). Each fan gets its own shirt (mostly white and grey tees, plus team colors and assorted colors), skin tone, hair, pants, shoes, height and build. They bounce with the crowd excitement.
-- `public/dev/fans.html`: crowd preview (`?view=close|stand|wide`) with fan count, FPS and triangle count.
+- Crowd: about 5,700 blocky 3D fans built in code by `fans.js` (6 boxes, 72 triangles each, two poses: arms down and cheering), drawn instanced in two draw calls. Each fan gets its own shirt (mostly white and grey tees, plus team colors and assorted colors), skin tone, hair, pants and height, and bounces with the crowd excitement.
+
+## Performance
+
+- The crowd is about 0.4M triangles (it was 9.3M with full character models), the whole frame under 1M.
+- `world.js` adapts the resolution: it lowers the pixel ratio when frames take over 21 ms and raises it again (up to the screen's, max 1.5) after a few smooth seconds.
+- One 1024 shadow map with PCF filtering; only players, ball and goal posts cast shadows.
+- HUD text and bars are only written to the page when they change.

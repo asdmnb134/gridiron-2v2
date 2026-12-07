@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FIELD, TEAM_INFO } from '../../shared/constants.js';
-import { fanMaterial, pickShirt } from './fans.js';
+import { fanMaterial, pickShirt, buildFanKit } from './fans.js';
 
 // Rounded-rectangle path around the field; returns evenly spaced points with outward normals.
 function bowlPath(ax, az, r, spacing) {
@@ -84,85 +84,6 @@ function wallGeometry(path, offset, h0, h1) {
   return g;
 }
 
-function crowdAtlas() {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 64;
-  const g = c.getContext('2d');
-  // 4 silhouettes (white = tintable shirt, skin tones baked)
-  const skins = ['#8d5524', '#c68642', '#e0ac69', '#f1c27d'];
-  for (let i = 0; i < 4; i++) {
-    const ox = i * 64;
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.moveTo(ox + 12, 64); g.quadraticCurveTo(ox + 12, 30, ox + 32, 30); g.quadraticCurveTo(ox + 52, 30, ox + 52, 64);
-    g.fill();
-    if (i % 2) { g.fillRect(ox + 6, 22, 9, 22); g.fillRect(ox + 49, 22, 9, 22); } // arms up
-    g.fillStyle = skins[i];
-    g.beginPath(); g.arc(ox + 32, 20, 10, 0, Math.PI * 2); g.fill();
-    if (i % 2) { g.beginPath(); g.arc(ox + 10, 18, 4, 0, 7); g.arc(ox + 54, 18, 4, 0, 7); g.fill(); }
-    if (i === 2) { g.fillStyle = '#222'; g.fillRect(ox + 21, 7, 22, 6); } // cap
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function buildCrowd(path, rows, rowDepth, rowRise, startOffset, startHeight, density, palette) {
-  const n = path.length;
-  const count = Math.floor(n * rows * density);
-  const geo = new THREE.PlaneGeometry(0.62, 0.62 * 0.25 * 4 / 1.0 * 0.5 + 0.31);
-  geo.translate(0, 0.42, 0);
-  const atlas = crowdAtlas();
-  const mat = new THREE.MeshLambertMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide });
-  const uniforms = { uTime: { value: 0 }, uExcite: { value: 0 } };
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
-        attribute float aVariant; attribute float aSeed; uniform float uTime; uniform float uExcite; varying float vVariant;`)
-      .replace('#include <uv_vertex>', `#include <uv_vertex>
-        vVariant = aVariant;
-        #ifdef USE_MAP
-        vMapUv = vec2((uv.x + aVariant) * 0.25, uv.y);
-        #endif`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float bob = sin(uTime * (3.0 + aSeed * 4.0) + aSeed * 40.0);
-        transformed.y += max(0.0, bob) * (0.04 + uExcite * 0.35 * step(0.35, aSeed));`);
-  };
-  const mesh = new THREE.InstancedMesh(geo, mat, count);
-  const variant = new Float32Array(count), seed = new Float32Array(count);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
-  const color = new THREE.Color();
-  let k = 0;
-  for (let r = 0; r < rows && k < count; r++) {
-    for (let i = 0; i < n && k < count; i++) {
-      if (Math.random() > density) continue;
-      const pt = path[i];
-      const off = startOffset + r * rowDepth + rowDepth * 0.45;
-      const jitter = (Math.random() - 0.5) * 0.25;
-      const tx = -pt.nz, tz = pt.nx; // tangent
-      p.set(pt.x + pt.nx * off + tx * jitter, startHeight + (r + 1) * rowRise, pt.z + pt.nz * off + tz * jitter);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-pt.nx, -pt.nz));
-      const sc = 0.9 + Math.random() * 0.2;
-      s.set(sc, sc, sc);
-      m.compose(p, q, s);
-      mesh.setMatrixAt(k, m);
-      color.set(palette[Math.floor(Math.random() * palette.length)]);
-      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.15);
-      mesh.setColorAt(k, color);
-      variant[k] = Math.floor(Math.random() * 4);
-      seed[k] = Math.random();
-      k++;
-    }
-  }
-  mesh.count = k;
-  geo.setAttribute('aVariant', new THREE.InstancedBufferAttribute(variant, 1));
-  geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
-  mesh.frustumCulled = false;
-  mesh.userData.uniforms = uniforms;
-  return mesh;
-}
-
 // Standing spots on the seating treads (one per seat, a few left empty).
 function seatSpots(path, rows, rowDepth, rowRise, startOffset, startHeight, density) {
   const spots = [];
@@ -181,8 +102,9 @@ function seatSpots(path, rows, rowDepth, rowRise, startOffset, startHeight, dens
   return spots;
 }
 
-// Instanced fans for one stand section: spots are shared out between the baked poses.
-function buildFanSection(poses, spots, material, palette) {
+// Instanced fans: spots are shared out between the poses (one draw call per pose).
+// Each spot carries the shirt palette of its section.
+function buildFans(poses, spots, material) {
   const total = poses.reduce((a, p) => a + p.weight, 0);
   const buckets = poses.map(() => []);
   for (const sp of spots) {
@@ -197,12 +119,12 @@ function buildFanSection(poses, spots, material, palette) {
     const mesh = new THREE.InstancedMesh(pose.geometry, material, Math.max(1, list.length));
     const seed = new Float32Array(Math.max(1, list.length));
     list.forEach((sp, k) => {
-      const h = 0.86 + Math.random() * 0.16;            // fans are 1.65-1.95 m tall
+      const h = 0.9 + Math.random() * 0.14;             // fans are 1.6-1.85 m tall
       const w = h * (0.92 + Math.random() * 0.22);       // and differently built
       q.setFromAxisAngle(up, sp.yaw);
       m.compose(p.set(sp.x, sp.y, sp.z), q, sc.set(w, h, w));
       mesh.setMatrixAt(k, m);
-      color.set(pickShirt(palette)).offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
+      color.set(pickShirt(sp.pal)).offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
       mesh.setColorAt(k, color);
       seed[k] = Math.random();
     });
@@ -319,22 +241,22 @@ export function buildStadium(scene) {
   const palA = ['#6e1120', '#7a1424', '#5a0d1a', '#b9bdc4'];   // Riverside maroon + silver
   const palB = ['#16294f', '#1b3466', '#22427e', '#101d38'];   // Hillcrest navy
   const palMix = [...palA, ...palB];
-  // split the bowl: home fans on one half, away on the other
-  const half = (pts, sign) => pts.map((p) => (Math.sign(p.x) === sign ? p : null));
-  const mkCrowd = (pp, rows, depth, rise, off, h, pal) => {
-    const filtered = pp.filter(Boolean);
-    return buildCrowd(filtered, rows, depth, rise, off, h, 0.82, pal);
-  };
-  const crowds = [
-    mkCrowd(half(path, -1), 26, 0.85, 0.42, 0, 2.2, palA),
-    mkCrowd(half(path, 1), 26, 0.85, 0.42, 0, 2.2, palB),
-    mkCrowd(path, 20, 0.85, 0.55, 26 * 0.85 + 6, 2.2 + 26 * 0.42 + 6, palMix),
+  // Fans: home (maroon) on one half of the lower bowl, away (navy) on the other, mixed upstairs.
+  // Sparse on purpose: a few thousand cheap figures read as a full house from the field.
+  const fanUniforms = { uTime: { value: 0 }, uExcite: { value: 0 } };
+  const tagged = (spots, pal) => spots.map((sp) => Object.assign(sp, { pal }));
+  const fanSpots = [
+    ...tagged(seatSpots(path.filter((p) => p.x < 0), 26, 0.85, 0.42, 0, 2.2, 0.3), palA),
+    ...tagged(seatSpots(path.filter((p) => p.x >= 0), 26, 0.85, 0.42, 0, 2.2, 0.3), palB),
+    ...tagged(seatSpots(path, 20, 0.85, 0.55, 26 * 0.85 + 6, 2.2 + 26 * 0.42 + 6, 0.16), palMix),
   ];
-  crowds.forEach((c) => group.add(c));
+  const fans = buildFans(buildFanKit().hi, fanSpots, fanMaterial(fanUniforms));
+  fans.forEach((f) => group.add(f));
 
   // light towers above the roof at the corners
   const towerMat = new THREE.MeshStandardMaterial({ color: 0x555b66, roughness: 0.6, metalness: 0.6 });
   const panelMat = new THREE.MeshBasicMaterial({ color: 0xfffbe8, toneMapped: false });
+  const lampGeo = new THREE.PlaneGeometry(1.5, 1.4);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const t = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 22, 8), towerMat);
@@ -343,11 +265,13 @@ export function buildStadium(scene) {
     const frame = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 0.6), towerMat);
     frame.position.y = topH + 8 + 24;
     t.add(frame);
+    // 18 lamp panels in one draw call
+    const lamps = new THREE.InstancedMesh(lampGeo, panelMat, 18);
+    const lm = new THREE.Matrix4();
     for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) {
-      const lamp = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.4), panelMat);
-      lamp.position.set(-5 + i * 2, topH + 8 + 22.2 + j * 1.8, 0.32);
-      t.add(lamp);
+      lamps.setMatrixAt(i * 3 + j, lm.makeTranslation(-5 + i * 2, topH + 8 + 22.2 + j * 1.8, 0.32));
     }
+    t.add(lamps);
     t.position.set(sx * (ax + 18), 0, sz * (az + 16));
     t.rotation.y = Math.atan2(-t.position.x, -t.position.z);
     group.add(t);
@@ -375,33 +299,9 @@ export function buildStadium(scene) {
   }
 
   scene.add(group);
-  const fanUniforms = { uTime: { value: 0 }, uExcite: { value: 0 } };
-  let fans = [];
   return {
-    group, scoreboards: [scoreboard, scoreboard2], crowds,
-    // Swap the placeholder sprite crowd for full 3D fans (kit from fans.js loadFanKit()).
-    setFans(kit) {
-      const mat = fanMaterial(fanUniforms);
-      const density = 0.97;
-      const lowerA = seatSpots(path.filter((p) => p.x < 0), 26, 0.85, 0.42, 0, 2.2, density);
-      const lowerB = seatSpots(path.filter((p) => p.x >= 0), 26, 0.85, 0.42, 0, 2.2, density);
-      const upper = seatSpots(path, 20, 0.85, 0.55, 26 * 0.85 + 6, 2.2 + 26 * 0.42 + 6, density);
-      fans = [
-        ...buildFanSection(kit.hi, lowerA, mat, palA),
-        ...buildFanSection(kit.hi, lowerB, mat, palB),
-        ...buildFanSection(kit.lo, upper, mat, palMix),
-      ];
-      fans.forEach((f) => group.add(f));
-      crowds.forEach((c) => { c.visible = false; });
-      return lowerA.length + lowerB.length + upper.length;
-    },
-    setExcitement(v) {
-      crowds.forEach((c) => (c.userData.uniforms.uExcite.value = v));
-      fanUniforms.uExcite.value = v;
-    },
-    update(t) {
-      crowds.forEach((c) => (c.userData.uniforms.uTime.value = t));
-      fanUniforms.uTime.value = t;
-    },
+    group, scoreboards: [scoreboard, scoreboard2], fanCount: fanSpots.length,
+    setExcitement(v) { fanUniforms.uExcite.value = v; },
+    update(t) { fanUniforms.uTime.value = t; },
   };
 }

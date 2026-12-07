@@ -6,7 +6,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "assets": "node scripts/optimize-assets.mjs && node scripts/build-fans.mjs",
+    "assets": "node scripts/optimize-assets.mjs",
     "test": "node test/rules.test.mjs",
     "start:solo": "node -e \"process.env.ALLOW_PARTIAL=1;import('./server/index.js')\"",
     "build:pages": "node scripts/build-pages.mjs",

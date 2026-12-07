@@ -17,6 +17,64 @@ export async function loadBallModel(url) {
   return m;
 }
 
+// Streak behind the ball in flight: a camera-facing ribbon through the last positions, tapering
+// and fading toward the tail. Additive, so it reads on grass and sky alike.
+const TRAIL_N = 32;
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _side = new THREE.Vector3(), _toCam = new THREE.Vector3();
+class Trail {
+  constructor(scene) {
+    this.pts = [];
+    const pos = new Float32Array(TRAIL_N * 2 * 3), alpha = new Float32Array(TRAIL_N * 2), idx = [];
+    for (let i = 0; i < TRAIL_N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(idx);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { uColor: { value: new THREE.Color(1, 0.86, 0.55) } },
+      vertexShader: 'attribute float aAlpha; varying float vA; void main(){ vA = aAlpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; varying float vA; void main(){ gl_FragColor = vec4(uColor * vA, vA); }',
+    });
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 5;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+  }
+
+  // flying: add the ball position; otherwise let the tail catch up and disappear
+  update(p, flying, camPos) {
+    const pts = this.pts;
+    if (flying) {
+      const last = pts[pts.length - 1];
+      if (!last || last.distanceToSquared(p) > 0.04) pts.push(p.clone());
+      if (pts.length > TRAIL_N) pts.shift();
+    } else if (pts.length) pts.splice(0, 2);
+    const n = pts.length;
+    this.mesh.visible = n > 1;
+    if (n < 2) return;
+    const g = this.mesh.geometry, pos = g.attributes.position.array, alpha = g.attributes.aAlpha.array;
+    for (let i = 0; i < n; i++) {
+      _a.copy(pts[Math.max(0, i - 1)]); _b.copy(pts[Math.min(n - 1, i + 1)]);
+      _toCam.copy(camPos).sub(pts[i]);
+      _side.copy(_b.sub(_a)).cross(_toCam).normalize();
+      const k = i / (n - 1);                // 0 tail .. 1 ball
+      _side.multiplyScalar(0.015 + 0.085 * k);
+      const q = pts[i];
+      pos.set([q.x + _side.x, q.y + _side.y, q.z + _side.z, q.x - _side.x, q.y - _side.y, q.z - _side.z], i * 6);
+      // fade the part right in front of the camera (the ball cam sits just behind the tail)
+      const near = Math.min(1, Math.max(0, (_toCam.length() - 2.5) / 4));
+      alpha[i * 2] = alpha[i * 2 + 1] = k * k * 0.6 * near;
+    }
+    g.attributes.position.needsUpdate = true;
+    g.attributes.aAlpha.needsUpdate = true;
+    g.setDrawRange(0, (n - 1) * 6);
+  }
+
+  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
+}
+
 // Client-side football: either attached to a player's hand or flying on the shared ballistic path.
 export class BallView {
   constructor(model, scene) {
@@ -37,7 +95,12 @@ export class BallView {
     blob.renderOrder = 4;
     this.blob = blob;
     scene.add(blob);
-    this.trail = null;
+    this.trail = new Trail(scene);
+  }
+
+  // call after the camera moved, so the streak faces it
+  updateTrail(camera) {
+    this.trail.update(this.group.position, this.state === 'air', camera.position);
   }
 
   throwFrom(o, v, t0) {
