@@ -7,7 +7,7 @@ Realtime 3D multiplayer American football in the browser (three.js + Node WebSoc
 
 **https://asdmnb134.github.io/gridiron-2v2/** : vs bots, right in the browser. GitHub Pages is static hosting, so there the game server runs inside the page (`public/js/net.js` loads `server/parties.js` directly). Online multiplayer needs the Node server below. Add `?offline` to any URL to force the in-page server, or `?online` to force a WebSocket.
 
-The site deploys from `main` by `.github/workflows/pages.yml`, which runs the tests and `npm run build:pages` (assembles `dist/`: `public/` + `shared/` + the server game modules + the three.js files the client imports).
+Deploy with `npm run deploy:pages`: it builds `dist/` (`public/` + `shared/` + the server game modules + the three.js files the client imports) and force-pushes it to the `gh-pages` branch, which Pages serves.
 
 ## Run
 

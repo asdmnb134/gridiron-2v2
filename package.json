@@ -9,7 +9,8 @@
     "assets": "node scripts/optimize-assets.mjs && node scripts/build-fans.mjs",
     "test": "node test/rules.test.mjs",
     "start:solo": "node -e \"process.env.ALLOW_PARTIAL=1;import('./server/index.js')\"",
-    "build:pages": "node scripts/build-pages.mjs"
+    "build:pages": "node scripts/build-pages.mjs",
+    "deploy:pages": "node scripts/deploy-pages.mjs"
   },
   "license": "UNLICENSED",
   "private": true,
