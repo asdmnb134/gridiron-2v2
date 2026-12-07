@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.claude/
+# raw source models (web-optimized copies live in public/assets; rebuild with npm run assets)
+professional-football-player.glb
+american-football-free-game-ready-3-lods/

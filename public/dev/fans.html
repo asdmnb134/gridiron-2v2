@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Crowd preview</title>
+<style>body{margin:0;overflow:hidden;background:#222;font-family:sans-serif}#info{position:fixed;top:8px;left:8px;color:#fff;background:#0008;padding:6px 10px}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+</head><body><div id="info">Loading…</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { World } from '/js/game/world.js';
+import { loadFanKit } from '/js/game/fans.js';
+// Crowd preview: the real stadium + fans, orbit camera. ?view=close|stand|wide
+const div = document.createElement('div'); document.body.appendChild(div);
+const world = new World(div);
+const n = world.stadium.setFans(await loadFanKit());
+const cam = world.camera;
+const views = { close: [[-6, 3.2, 31], [-6, 5, 40]], stand: [[20, 10, 20], [0, 10, 52]], wide: [[0, 30, -10], [0, 8, 50]] };
+const [pos, tgt] = views[new URLSearchParams(location.search).get('view') || 'close'];
+cam.position.set(...pos);
+const controls = new OrbitControls(cam, world.renderer.domElement);
+controls.target.set(...tgt); controls.update();
+let frames = 0, t0 = performance.now();
+const info = document.getElementById('info');
+world.renderer.setAnimationLoop((t) => {
+  world.stadium.update(t / 1000);
+  world.renderer.render(world.scene, cam);
+  frames++;
+  if (performance.now() - t0 > 1000) { info.textContent = `${n} fans · ${frames} fps · ${world.renderer.info.render.triangles.toLocaleString()} tris`; frames = 0; t0 = performance.now(); }
+});
+window.__excite = (v) => world.stadium.setExcitement(v);
+</script></body></html>

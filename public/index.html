@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gridiron 2v2</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="view"></div>
+
+  <!-- Loading -->
+  <div id="loading" class="overlay">
+    <div class="load-box">
+      <div class="brand">GRIDIRON <span>2v2</span></div>
+      <div class="bar"><div id="load-fill"></div></div>
+      <div id="load-text">Loading stadium…</div>
+    </div>
+  </div>
+
+  <!-- Main menu -->
+  <div id="screen-menu" class="screen hidden">
+    <div class="menu-panel">
+      <div class="brand big">GRIDIRON <span>2v2</span></div>
+      <div class="tagline">Realtime multiplayer football: QB · WR · Pass Rusher · Cornerback</div>
+      <label class="field-label" for="name-input">Player name</label>
+      <input id="name-input" maxlength="16" placeholder="Your name" autocomplete="off" />
+      <button id="btn-find" class="btn primary">Find Party</button>
+      <button id="btn-create" class="btn">Create Party</button>
+      <div class="join-row">
+        <input id="code-input" maxlength="6" placeholder="CODE" autocomplete="off" spellcheck="false" />
+        <button id="btn-join" class="btn">Join Party</button>
+      </div>
+      <div id="conn-status" class="muted small">Connecting…</div>
+    </div>
+  </div>
+
+  <!-- Party lobby -->
+  <div id="screen-party" class="screen hidden">
+    <div class="party-panel">
+      <div class="party-head">
+        <div>
+          <div class="muted small" id="party-kind">Private party</div>
+          <div class="party-code-row">
+            <span class="muted">Code</span>
+            <span id="party-code" class="party-code">------</span>
+            <button id="btn-copy" class="btn tiny">Copy</button>
+          </div>
+        </div>
+        <button id="btn-leave" class="btn tiny ghost">Leave</button>
+      </div>
+
+      <div class="teams">
+        <div class="team-col">
+          <div class="team-title team-a"><img class="team-logo" src="assets/teams/riverside.webp" alt="" />RIVERSIDE HAWKS · starts on offense</div>
+          <div class="slot" data-pos="QB"></div>
+          <div class="slot" data-pos="WR"></div>
+        </div>
+        <div class="team-col">
+          <div class="team-title team-b"><img class="team-logo" src="assets/teams/hillcrest.webp" alt="" />HILLCREST PANTHERS · starts on defense</div>
+          <div class="slot" data-pos="PR"></div>
+          <div class="slot" data-pos="CB"></div>
+        </div>
+      </div>
+      <div class="muted small center">Click a position to take it. The leader can put bots in empty positions. Teams swap sides of the ball on every change of possession (QB ⇄ Pass Rusher, WR ⇄ Cornerback).</div>
+
+      <div id="party-notice" class="notice hidden"></div>
+      <div class="party-actions">
+        <button id="btn-fill" class="btn">Fill with Bots</button>
+        <button id="btn-ready" class="btn">Ready</button>
+        <button id="btn-start" class="btn primary">Start Match</button>
+      </div>
+      <div id="party-hint" class="muted small center"></div>
+    </div>
+  </div>
+
+  <!-- In-game HUD -->
+  <div id="hud" class="hidden">
+    <!-- Broadcast scorebug: HTML/CSS rebuild of the reference (990x113 design units, see style.css). Team A left, team B right. -->
+    <div id="scorebug" aria-label="Scoreboard">
+      <div class="sb-body">
+        <div class="sb-field sb-field-a"></div>
+        <div class="sb-glow sb-glow-a"></div>
+        <div class="sb-field sb-field-b"></div>
+        <div class="sb-glow sb-glow-b"></div>
+        <div class="sb-head-a"></div>
+        <div class="sb-head-mid"></div>
+        <div class="sb-head-dim"></div>
+        <div class="sb-sep"></div>
+        <div class="sb-gloss-top"></div>
+        <div class="sb-gloss-low"></div>
+        <div class="sb-notch"></div>
+        <div class="sb-notch-edge"></div>
+        <div id="sb-poss" class="sb-poss"></div>
+        <span id="sb-name-a" class="sb-t sb-name-a">RIVERSIDE</span>
+        <span id="sb-down" class="sb-t sb-down">1ST &amp; 10</span>
+        <span id="sb-name-b" class="sb-t sb-name-b">HILLCREST</span>
+        <img class="sb-logo sb-logo-a" src="assets/teams/riverside.webp" alt="Riverside Hawks">
+        <img class="sb-logo sb-logo-b" src="assets/teams/hillcrest.webp" alt="Hillcrest Panthers">
+        <span id="sb-rec-a" class="sb-t sb-rec sb-rec-a">0-0</span>
+        <span id="sb-rec-b" class="sb-t sb-rec sb-rec-b">0-0</span>
+        <span id="sb-score-a" class="sb-t sb-score sb-score-a">0</span>
+        <span id="sb-score-b" class="sb-t sb-score sb-score-b">0</span>
+        <div class="sb-mid"><span id="sb-qtr" class="sb-qtr">1ST</span><span id="sb-clock" class="sb-clock">1:30</span><span id="sb-play" class="sb-play"></span></div>
+        <div class="sb-bars sb-bars-a"><i></i><i></i><i></i></div>
+        <div class="sb-bars sb-bars-b"><i></i><i></i><i></i></div>
+        <div class="sb-line"></div>
+        <div class="sb-accent sb-accent-a"></div>
+        <div class="sb-accent sb-accent-b"></div>
+        <div class="sb-gloss-edge"></div>
+      </div>
+      <div class="sb-bevel"></div>
+    </div>
+    <div id="ballon" class="muted small"></div>
+    <div id="role-badge"></div>
+    <div id="status-line"></div>
+    <div id="crosshair" class="hidden"></div>
+    <div id="power" class="hidden">
+      <div class="power-label">POWER <span id="power-pct">0%</span> · <b>Q</b> − / <b>E</b> +</div>
+      <div class="power-bar"><div id="power-fill"></div></div>
+    </div>
+    <div id="stamina"><div id="stamina-fill"></div></div>
+    <div id="banner" class="hidden"></div>
+    <div id="feed"></div>
+    <div id="controls-help"></div>
+    <div id="lock-prompt" class="hidden">Click to control · Esc releases the mouse</div>
+    <div id="netinfo" class="muted small"></div>
+  </div>
+
+  <!-- Game over -->
+  <div id="screen-over" class="screen hidden">
+    <div class="menu-panel">
+      <div class="brand">FINAL</div>
+      <div id="final-score" class="final-score"></div>
+      <div id="final-stats" class="muted small"></div>
+      <button id="btn-back" class="btn primary">Back to Lobby</button>
+      <div id="over-hint" class="muted small"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "name": "gridiron-2v2",
+  "version": "1.0.0",
+  "description": "Realtime 3D multiplayer 2v2 American football",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "assets": "node scripts/optimize-assets.mjs && node scripts/build-fans.mjs",
+    "test": "node test/rules.test.mjs",
+    "start:solo": "node -e \"process.env.ALLOW_PARTIAL=1;import('./server/index.js')\"",
+    "build:pages": "node scripts/build-pages.mjs"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "three": "^0.170.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1"
+  }
+}
