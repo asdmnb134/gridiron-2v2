@@ -84,13 +84,15 @@ function openBlank() {
     d.body.appendChild(frame);
     w.focus();
   } catch {
-    w.location.href = url.href; // couldn't build the blank page: open the game directly
+    // couldn't build the blank page (very locked-down embed): never fall back to the real address
+    try { w.close(); } catch { /* already gone */ }
+    toast('This page does not allow opening the game in a new tab.', 4000);
   }
 }
 function syncFsButton() {
   const on = isFullscreen();
   fsBtn.classList.toggle('on', on);
-  fsBtn.title = on ? 'Exit fullscreen' : embedded && !inBlank ? 'Play fullscreen (opens a new tab)' : 'Fullscreen';
+  fsBtn.title = on ? 'Exit fullscreen' : canFullscreen ? 'Fullscreen' : 'Play fullscreen (opens a new tab)';
   fsBtn.setAttribute('aria-label', fsBtn.title);
 }
 let fsPending = new URLSearchParams(location.search).has('fs') && canFullscreen;
@@ -110,19 +112,24 @@ fsBtn.classList.toggle('hidden', !canFullscreen && !embedded); // e.g. Safari on
 fsBtn.onclick = () => {
   fsPending = false;
   fsBtn.blur(); // keep Space/keys for the game
-  if (embedded && !inBlank) return openBlank();
+  // the page around this embed blocks fullscreen: the blank tab is the only way
+  if (!canFullscreen) return embedded ? openBlank() : undefined;
   const on = !isFullscreen();
   localStorage.setItem('gridiron.fullscreen', on ? '1' : '0'); // the button sets the auto preference
   if (!on) return exitFullscreen();
-  // allowed on paper but refused (some sandboxed embeds): fall back to a new tab
-  enterFullscreen().catch(() => {});
+  // fullscreen right here (also inside an embed that allows it); if the browser refuses
+  // anyway, an embedded game falls back to the blank tab
+  let fellBack = false;
+  const fallBack = () => { if (fellBack || isFullscreen() || !embedded || inBlank) return; fellBack = true; openBlank(); };
+  enterFullscreen().catch(fallBack);
+  setTimeout(fallBack, 1500);
 };
 document.addEventListener('fullscreenchange', syncFsButton);
 document.addEventListener('webkitfullscreenchange', syncFsButton);
 syncFsButton();
 let fsTipShown = false;
 function fullscreenTip() {
-  if (!embedded || inBlank || fsTipShown) return;
+  if (canFullscreen || !embedded || fsTipShown) return;
   fsTipShown = true;
   toast('Tip: the button in the top-right corner opens the game fullscreen in a new tab.', 4500);
 }

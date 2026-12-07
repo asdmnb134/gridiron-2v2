@@ -45,5 +45,19 @@ while (queue.length) {
 }
 await mkdir(path.join(OUT, 'vendor/peerjs'), { recursive: true });
 await cp(path.join(ROOT, 'node_modules/peerjs/dist/peerjs.min.js'), path.join(OUT, 'vendor/peerjs/peerjs.min.js'));
+// version every relative code URL so a deploy never mixes freshly fetched and cached files
+const REV = Date.now().toString(36);
+// relative specifiers in static imports (`from './x.js'`, `import './x.js'`) and dynamic import('./x.js')
+const tag = (src) => src.replace(
+  /((?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s*)['"])(\.{1,2}\/[^'"?]+\.js)(['"])/gm,
+  (_, pre, spec, post) => `${pre}${spec}?v=${REV}${post}`,
+);
+for (const dir of ['js', 'server', 'shared']) {
+  for await (const f of jsFiles(path.join(OUT, dir))) await writeFile(f, tag(await readFile(f, 'utf8')));
+}
+const html = path.join(OUT, 'index.html');
+await writeFile(html, (await readFile(html, 'utf8'))
+  .replace('src="js/main.js"', `src="js/main.js?v=${REV}"`)
+  .replace('href="css/style.css"', `href="css/style.css?v=${REV}"`));
 await writeFile(path.join(OUT, '.nojekyll'), '');
 console.log(`dist/ built: ${done.size} three.js files vendored`);
