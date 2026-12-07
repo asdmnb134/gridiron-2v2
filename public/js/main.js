@@ -39,8 +39,8 @@ async function loadAssets() {
 // ---- fullscreen: the button toggles it; a match start enters it automatically ----
 // Browsers only allow fullscreen right after a click or key press, so if the match start
 // itself can't (e.g. a guest whose match was started by the host), the next click or key
-// press does it. Inside an iframe that doesn't allow fullscreen (Google Sites, other embeds)
-// the button opens the game in its own tab instead, which goes fullscreen on the first click.
+// press does it. When the game is embedded (Google Sites etc.) the button opens it in a new
+// about:blank tab instead, which goes fullscreen on the first click.
 const fsBtn = $('btn-fullscreen');
 const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
 const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -59,19 +59,38 @@ function exitFullscreen() {
   if (!isFullscreen()) return;
   (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
 }
-// the game on its own, in a new tab: ?fs makes it go fullscreen on the first click there
-function openStandalone() {
+// The game in a new about:blank tab: a page of its own around a full-window frame of the game,
+// which is allowed to go fullscreen (?fs makes it do so on the first click there).
+// The blank page shares this page's origin, so it can be built from here.
+const inBlank = (() => { try { return embedded && window.parent.location.href === 'about:blank'; } catch { return false; } })();
+function openBlank() {
   const url = new URL(location.href);
   url.searchParams.set('fs', '1');
-  const w = window.open(url.href, '_blank');
-  if (w) try { w.opener = null; } catch { /* cross-origin */ }
-  if (!w && !embedded) location.href = url.href;
-  if (!w && embedded) toast('Your browser blocked the new tab. Open the game page directly to play fullscreen.', 4000);
+  const w = window.open('about:blank', '_blank');
+  if (!w) {
+    toast('Your browser blocked the new tab. Allow pop-ups for this site to play fullscreen.', 4000);
+    return;
+  }
+  try {
+    const d = w.document;
+    d.title = document.title;
+    const style = d.createElement('style');
+    style.textContent = 'html,body{margin:0;height:100%;overflow:hidden;background:#04060a}iframe{display:block;width:100%;height:100%;border:0}';
+    d.head.appendChild(style);
+    const frame = d.createElement('iframe');
+    frame.src = url.href;
+    frame.allow = 'fullscreen; autoplay; clipboard-write';
+    frame.allowFullscreen = true;
+    d.body.appendChild(frame);
+    w.focus();
+  } catch {
+    w.location.href = url.href; // couldn't build the blank page: open the game directly
+  }
 }
 function syncFsButton() {
   const on = isFullscreen();
   fsBtn.classList.toggle('on', on);
-  fsBtn.title = on ? 'Exit fullscreen' : canFullscreen ? 'Fullscreen' : 'Play fullscreen (opens in a new tab)';
+  fsBtn.title = on ? 'Exit fullscreen' : embedded && !inBlank ? 'Play fullscreen (opens a new tab)' : 'Fullscreen';
   fsBtn.setAttribute('aria-label', fsBtn.title);
 }
 let fsPending = new URLSearchParams(location.search).has('fs') && canFullscreen;
@@ -91,21 +110,21 @@ fsBtn.classList.toggle('hidden', !canFullscreen && !embedded); // e.g. Safari on
 fsBtn.onclick = () => {
   fsPending = false;
   fsBtn.blur(); // keep Space/keys for the game
-  if (!canFullscreen) return openStandalone();
+  if (embedded && !inBlank) return openBlank();
   const on = !isFullscreen();
   localStorage.setItem('gridiron.fullscreen', on ? '1' : '0'); // the button sets the auto preference
   if (!on) return exitFullscreen();
   // allowed on paper but refused (some sandboxed embeds): fall back to a new tab
-  enterFullscreen().catch(() => { if (embedded) openStandalone(); });
+  enterFullscreen().catch(() => {});
 };
 document.addEventListener('fullscreenchange', syncFsButton);
 document.addEventListener('webkitfullscreenchange', syncFsButton);
 syncFsButton();
 let fsTipShown = false;
 function fullscreenTip() {
-  if (canFullscreen || !embedded || fsTipShown) return;
+  if (!embedded || inBlank || fsTipShown) return;
   fsTipShown = true;
-  toast('Tip: the button in the top-right corner opens the game fullscreen in its own tab.', 4500);
+  toast('Tip: the button in the top-right corner opens the game fullscreen in a new tab.', 4500);
 }
 
 function startGame(msg) {

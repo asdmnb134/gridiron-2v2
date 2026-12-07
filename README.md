@@ -23,7 +23,7 @@ Use embed code rather than a plain link, so the frame is allowed to go fullscree
 <iframe src="https://asdmnb134.github.io/gridiron-2v2/" style="width:100%;height:100%;border:0" allow="fullscreen; autoplay; clipboard-write" allowfullscreen></iframe>
 ```
 
-If the site around the frame still blocks fullscreen, the fullscreen button opens the game in its own tab, which goes fullscreen on the first click. `public/dev/embed.html` shows both cases (run `npm start`, open /dev/embed.html).
+When the game is embedded, the fullscreen button opens it in a new about:blank tab (a blank page holding a full-window frame of the game), which goes fullscreen on the first click. `public/dev/embed.html` shows both cases (run `npm start`, open /dev/embed.html).
 
 ## Run
 
