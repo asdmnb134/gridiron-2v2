@@ -15,6 +15,16 @@ GitHub Pages is static hosting, so there is no game server there. Instead the ho
 
 Deploy with `npm run deploy:pages`: it builds `dist/` (`public/` + `shared/` + the server game modules + PeerJS + the three.js files the client imports) and force-pushes it to the `gh-pages` branch, which Pages serves.
 
+### Embedding (Google Sites etc.)
+
+Use embed code rather than a plain link, so the frame is allowed to go fullscreen:
+
+```html
+<iframe src="https://asdmnb134.github.io/gridiron-2v2/" style="width:100%;height:100%;border:0" allow="fullscreen; autoplay; clipboard-write" allowfullscreen></iframe>
+```
+
+If the site around the frame still blocks fullscreen, the fullscreen button opens the game in its own tab, which goes fullscreen on the first click. `public/dev/embed.html` shows both cases (run `npm start`, open /dev/embed.html).
+
 ## Run
 
 ```
