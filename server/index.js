@@ -10,6 +10,7 @@ const PORT = Number(process.env.PORT) || 3000;
 
 const MOUNTS = [
   ['/vendor/three/', path.join(ROOT, 'node_modules/three/')],
+  ['/vendor/peerjs/', path.join(ROOT, 'node_modules/peerjs/dist/')],
   ['/shared/', path.join(ROOT, 'shared/')],
   ['/server/', path.join(ROOT, 'server/')], // lets the page run the game server itself (?offline)
   ['/', path.join(ROOT, 'public/')],

@@ -43,5 +43,7 @@ while (queue.length) {
     if (spec.startsWith('.')) queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec)));
   }
 }
+await mkdir(path.join(OUT, 'vendor/peerjs'), { recursive: true });
+await cp(path.join(ROOT, 'node_modules/peerjs/dist/peerjs.min.js'), path.join(OUT, 'vendor/peerjs/peerjs.min.js'));
 await writeFile(path.join(OUT, '.nojekyll'), '');
 console.log(`dist/ built: ${done.size} three.js files vendored`);

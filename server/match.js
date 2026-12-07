@@ -7,6 +7,12 @@ import { catchShape, distPointSeg, resolveCatch, NEAR } from '../shared/catching
 export const F = { SPRINT: 1, CATCH: 2, DIVE: 4, AIR: 8, CHARGE: 16, DOWN: 32, THROW: 64 };
 
 const now = () => performance.now() / 1000;
+// The match tick timer. A browser-hosted match swaps in a Web Worker timer, which keeps ticking
+// while the host's tab is in the background (plain timers there slow to once a second).
+export const timers = {
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (id) => clearInterval(id),
+};
 const other = (t) => (t === 'A' ? 'B' : 'A');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const TICK = 1 / 60;
@@ -59,7 +65,7 @@ export class Match {
   start() {
     this.startedAt = now();
     this.lastTick = now();
-    this.timer = setInterval(() => this.tick(), TICK * 1000);
+    this.timer = timers.setInterval(() => this.tick(), TICK * 1000);
     this.lastSnap = 0;
     this.party.broadcast('matchStart', {
       roster: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, slot: p.slot, team: p.team, bot: p.bot })),
@@ -68,7 +74,7 @@ export class Match {
     this.setupPlay();
   }
 
-  stop() { clearInterval(this.timer); clearTimeout(this.returnTimer); this.timer = null; }
+  stop() { timers.clearInterval(this.timer); clearTimeout(this.returnTimer); this.timer = null; }
 
   // ---------- network input ----------
   handle(client, msg) {
@@ -466,7 +472,7 @@ export class Match {
     const winner = this.score.A === this.score.B ? null : this.score.A > this.score.B ? 'A' : 'B';
     this.party.broadcast('ev', { kind: 'gameOver', winner, score: this.score });
     this.sendGameState();
-    clearInterval(this.timer);
+    timers.clearInterval(this.timer);
     // keep sending nothing more; the party leader returns everyone to the lobby
     this.returnTimer = setTimeout(() => this.party.match === this && this.party.endMatch(''), 30000);
   }

@@ -5,9 +5,15 @@ Realtime 3D multiplayer American football in the browser (three.js + Node WebSoc
 
 ## Play online
 
-**https://asdmnb134.github.io/gridiron-2v2/** : vs bots, right in the browser. GitHub Pages is static hosting, so there the game server runs inside the page (`public/js/net.js` loads `server/parties.js` directly). Online multiplayer needs the Node server below. Add `?offline` to any URL to force the in-page server, or `?online` to force a WebSocket.
+**https://asdmnb134.github.io/gridiron-2v2/**
 
-Deploy with `npm run deploy:pages`: it builds `dist/` (`public/` + `shared/` + the server game modules + the three.js files the client imports) and force-pushes it to the `gh-pages` branch, which Pages serves.
+- **Create Party**: your browser hosts the match. Send friends the code (or the invite link from Copy). Fill empty positions with bots. Keep the hosting tab open; it keeps ticking in the background.
+- **Join Party**: type a friend's code, or open their invite link.
+- **Play vs Bots (offline)**: no network at all.
+
+GitHub Pages is static hosting, so there is no game server there. Instead the host's page runs the server code itself (`public/js/net.js` loads `server/parties.js`), and the other players connect to it browser to browser over WebRTC data channels. PeerJS's free public broker only introduces the peers (with its TURN relays as a fallback for strict networks). Add `?p2p` to any URL to force this mode, or `?online` to force the Node server's WebSocket. With the Node server (`npm start`) you also get public matchmaking (Find Party).
+
+Deploy with `npm run deploy:pages`: it builds `dist/` (`public/` + `shared/` + the server game modules + PeerJS + the three.js files the client imports) and force-pushes it to the `gh-pages` branch, which Pages serves.
 
 ## Run
 

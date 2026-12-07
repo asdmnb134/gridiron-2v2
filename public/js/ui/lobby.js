@@ -31,13 +31,13 @@ export class LobbyUI {
     $('name-input').addEventListener('change', hello);
     net.on('open', (o) => {
       hello();
-      $('conn-status').textContent = o?.local ? 'Offline mode: create a party and fill it with bots.' : 'Connected';
-      if (o?.local) {
-        $('btn-find').classList.add('hidden');
-        $('btn-join').parentElement.classList.add('hidden');
-        $('btn-create').classList.add('primary');
-        $('btn-create').textContent = 'Play vs Bots';
-      }
+      const p2p = o?.mode === 'p2p';
+      $('conn-status').textContent = p2p
+        ? 'Online: create a party and send friends the code, or join theirs. Your browsers connect directly.'
+        : 'Connected';
+      $('btn-find').classList.toggle('hidden', p2p);
+      $('btn-bots').classList.toggle('hidden', !p2p);
+      $('btn-create').classList.toggle('primary', p2p);
       // invite links: /?join=CODE
       const code = new URLSearchParams(location.search).get('join');
       if (code) net.send('joinParty', { code: code.toUpperCase() });
@@ -46,6 +46,7 @@ export class LobbyUI {
 
     $('btn-find').onclick = () => { hello(); net.send('findParty'); };
     $('btn-create').onclick = () => { hello(); net.send('createParty'); };
+    $('btn-bots').onclick = () => { hello(); net.send('createParty', { offline: true }); };
     const join = () => {
       const code = $('code-input').value.trim().toUpperCase();
       if (code.length !== 6) return toast('Enter the 6-character party code.');
@@ -88,7 +89,11 @@ export class LobbyUI {
     this.party = party;
     if (!party) return;
     $('party-code').textContent = party.code;
-    $('party-kind').textContent = party.isPublic ? 'Public party (Find Party)' : 'Private party: share the code';
+    $('party-kind').textContent = this.net.hosting
+      ? 'Online party hosted in your browser: share the code. Keep this tab open and in front during the match.'
+      : this.net.remote ? 'Online party: connected to the host'
+      : this.net.mode === 'p2p' ? 'Offline party: play with bots'
+      : party.isPublic ? 'Public party (Find Party)' : 'Private party: share the code';
     const byId = new Map(party.members.map((m) => [m.id, m]));
     for (const el of document.querySelectorAll('.slot')) {
       const pos = el.dataset.pos;
