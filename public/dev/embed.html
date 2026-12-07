@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Embed test</title>
+<style>
+  body { margin: 0; font: 14px system-ui; background: #eee; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; height: 100vh; box-sizing: border-box; }
+  h3 { margin: 0 0 6px; } div { display: flex; flex-direction: column; } iframe { flex: 1; border: 1px solid #999; }
+</style>
+</head>
+<body>
+  <!-- like Google Sites: fullscreen not allowed, sandboxed -->
+  <div><h3>No fullscreen permission (Google Sites style)</h3>
+    <iframe id="blocked" src="http://127.0.0.1:3000/?p2p" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms"></iframe></div>
+  <!-- the recommended embed code -->
+  <div><h3>allow="fullscreen"</h3>
+    <iframe id="allowed" src="http://127.0.0.1:3000/?p2p" allow="fullscreen; autoplay; clipboard-write" allowfullscreen></iframe></div>
+</body>
+</html>

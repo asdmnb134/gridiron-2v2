@@ -36,11 +36,13 @@ async function loadAssets() {
   return { template, ballModel };
 }
 
-// ---- fullscreen: the HUD button toggles it; a match start enters it automatically ----
+// ---- fullscreen: the button toggles it; a match start enters it automatically ----
 // Browsers only allow fullscreen right after a click or key press, so if the match start
-// itself can't (e.g. a guest whose match was started by the host), the first click or key
-// press in the match does it.
+// itself can't (e.g. a guest whose match was started by the host), the next click or key
+// press does it. Inside an iframe that doesn't allow fullscreen (Google Sites, other embeds)
+// the button opens the game in its own tab instead, which goes fullscreen on the first click.
 const fsBtn = $('btn-fullscreen');
+const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
 const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 const fsWanted = () => localStorage.getItem('gridiron.fullscreen') !== '0';
@@ -49,46 +51,66 @@ function enterFullscreen() {
   const el = document.documentElement;
   try {
     if (el.requestFullscreen) return el.requestFullscreen({ navigationUI: 'hide' });
-    el.webkitRequestFullscreen?.();
-  } catch { /* not allowed right now */ }
-  return Promise.resolve();
+    if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); return Promise.resolve(); }
+  } catch (e) { return Promise.reject(e); }
+  return Promise.reject(new Error('fullscreen unsupported'));
 }
 function exitFullscreen() {
   if (!isFullscreen()) return;
   (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
 }
+// the game on its own, in a new tab: ?fs makes it go fullscreen on the first click there
+function openStandalone() {
+  const url = new URL(location.href);
+  url.searchParams.set('fs', '1');
+  const w = window.open(url.href, '_blank');
+  if (w) try { w.opener = null; } catch { /* cross-origin */ }
+  if (!w && !embedded) location.href = url.href;
+  if (!w && embedded) toast('Your browser blocked the new tab. Open the game page directly to play fullscreen.', 4000);
+}
 function syncFsButton() {
   const on = isFullscreen();
   fsBtn.classList.toggle('on', on);
-  fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
+  fsBtn.title = on ? 'Exit fullscreen' : canFullscreen ? 'Fullscreen' : 'Play fullscreen (opens in a new tab)';
   fsBtn.setAttribute('aria-label', fsBtn.title);
 }
-let fsPending = false;
+let fsPending = new URLSearchParams(location.search).has('fs') && canFullscreen;
 function autoFullscreen() {
   if (!canFullscreen || !fsWanted() || isFullscreen()) return;
   fsPending = true;
   enterFullscreen().then(() => { if (isFullscreen()) fsPending = false; }).catch(() => {});
 }
 const fsOnGesture = (e) => {
-  if (!fsPending || !game || fsBtn.contains(e.target)) return;
+  if (!fsPending || fsBtn.contains(e.target)) return;
   fsPending = false;
   enterFullscreen().catch(() => {});
 };
 window.addEventListener('pointerdown', fsOnGesture, true);
 window.addEventListener('keydown', fsOnGesture, true);
-fsBtn.classList.toggle('hidden', !canFullscreen);
+fsBtn.classList.toggle('hidden', !canFullscreen && !embedded); // e.g. Safari on iPhone
 fsBtn.onclick = () => {
   fsPending = false;
+  fsBtn.blur(); // keep Space/keys for the game
+  if (!canFullscreen) return openStandalone();
   const on = !isFullscreen();
   localStorage.setItem('gridiron.fullscreen', on ? '1' : '0'); // the button sets the auto preference
-  if (on) enterFullscreen().catch(() => {}); else exitFullscreen();
-  fsBtn.blur(); // keep Space/keys for the game
+  if (!on) return exitFullscreen();
+  // allowed on paper but refused (some sandboxed embeds): fall back to a new tab
+  enterFullscreen().catch(() => { if (embedded) openStandalone(); });
 };
 document.addEventListener('fullscreenchange', syncFsButton);
 document.addEventListener('webkitfullscreenchange', syncFsButton);
+syncFsButton();
+let fsTipShown = false;
+function fullscreenTip() {
+  if (canFullscreen || !embedded || fsTipShown) return;
+  fsTipShown = true;
+  toast('Tip: the button in the top-right corner opens the game fullscreen in its own tab.', 4500);
+}
 
 function startGame(msg) {
   autoFullscreen();
+  fullscreenTip();
   if (game) game.dispose();
   game = new Game({ world, net, template: assets.template, ballModel: assets.ballModel, roster: msg.roster, sfx });
   game.onOver = (gs) => showOver(gs);
