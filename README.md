@@ -13,6 +13,8 @@ Realtime 3D multiplayer American football in the browser (three.js + Node WebSoc
 
 GitHub Pages is static hosting, so there is no game server there. Instead the host's page runs the server code itself (`public/js/net.js` loads `server/parties.js`), and the other players connect to it browser to browser over WebRTC data channels. PeerJS's free public broker only introduces the peers (with its TURN relays as a fallback for strict networks). Add `?p2p` to any URL to force this mode, or `?online` to force the Node server's WebSocket. With the Node server (`npm start`) you also get public matchmaking (Find Party).
 
+**Connecting across networks:** browsers first try to connect directly (STUN finds their public addresses). Strict networks (school or work Wi-Fi, phone hotspots, some ISPs) block that, and then the data has to go through a relay (TURN) server. The old free PeerJS relays have been shut down, so a relay must be configured: fill in `TURN` at the top of `public/js/net.js` with a free Metered.ca TURN app (`meteredApp` + `meteredKey`) or your own TURN servers. Without one, joining a party on a strict network says so instead of connecting.
+
 Deploy with `npm run deploy:pages`: it builds `dist/` (`public/` + `shared/` + the server game modules + PeerJS + the three.js files the client imports) and force-pushes it to the `gh-pages` branch, which Pages serves.
 
 ### Embedding (Google Sites etc.)

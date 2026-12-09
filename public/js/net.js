@@ -7,6 +7,32 @@
 const PEER_PREFIX = 'gridiron2v2-';
 const PEER_SCRIPT = 'vendor/peerjs/peerjs.min.js';
 const TIMEOUT = 12000;
+const CONNECT_TIMEOUT = 20000; // reaching the host can take a while when it goes through a relay
+
+// ---- how browsers find a route to each other (WebRTC ICE) ----
+// STUN servers tell each browser its public address so they can connect directly. That works
+// on many home networks, but not when a router or firewall blocks it (school / work Wi-Fi,
+// phone hotspots, some ISPs). Then the data has to go through a relay (TURN server).
+// The old free PeerJS relays are gone, so fill in ONE of these to enable a relay (see README):
+//   meteredApp + meteredKey: a free Metered.ca TURN app (its "API key" is meant for the browser)
+//   servers: static TURN servers, e.g. [{ urls: 'turns:relay.example.com:443', username: '…', credential: '…' }]
+export const TURN = { meteredApp: '', meteredKey: '', servers: [] };
+const STUN = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+let iceCache = null;
+async function iceServers() {
+  if (iceCache) return iceCache;
+  let relay = TURN.servers || [];
+  if (TURN.meteredApp && TURN.meteredKey) {
+    try {
+      const url = `https://${TURN.meteredApp}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(TURN.meteredKey)}`;
+      const r = await withTimeout(fetch(url), 8000, 'relay lookup timed out');
+      if (r.ok) relay = relay.concat(await r.json());
+    } catch (e) { console.warn('TURN credentials unavailable', e); }
+  }
+  iceCache = { list: STUN.concat(relay), hasRelay: relay.length > 0 };
+  return iceCache;
+}
+const peerOptions = (ice) => ({ debug: 1, config: { iceServers: ice.list } });
 
 let peerLib = null;
 function loadPeerJS() {
@@ -192,7 +218,7 @@ export class Net {
       let peer, code;
       for (let attempt = 0; attempt < 3 && !peer; attempt++) {
         code = parties.newCode();
-        const p = new Peer(PEER_PREFIX + code, { debug: 1 });
+        const p = new Peer(PEER_PREFIX + code, peerOptions(await iceServers()));
         try {
           await withTimeout(new Promise((res, rej) => { p.once('open', res); p.once('error', rej); }), TIMEOUT, 'The online service did not answer.');
           peer = p;
@@ -276,14 +302,23 @@ export class Net {
     let peer;
     try {
       const Peer = await withTimeout(loadPeerJS(), TIMEOUT, 'Could not load the online library.');
-      peer = new Peer({ debug: 1 });
+      const ice = await iceServers();
+      peer = new Peer(peerOptions(ice));
       await withTimeout(new Promise((res, rej) => { peer.once('open', res); peer.once('error', rej); }), TIMEOUT, 'The online service did not answer.');
       const conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'raw' });
+      // The broker answers fast when the code doesn't exist (peer-unavailable). Anything else
+      // that fails or times out means the two computers found no route to each other.
+      const blocked = new Error(ice.hasRelay
+        ? 'Could not connect to the host. A firewall may be blocking the game: try another network.'
+        : 'Found the party, but your two networks block direct connections (common on school or work Wi-Fi). Online play needs a relay server for this.');
+      let watch;
       await withTimeout(new Promise((res, rej) => {
         conn.once('open', res);
-        conn.once('error', rej);
+        conn.once('error', () => rej(blocked));
         peer.once('error', rej);
-      }), TIMEOUT, `No party found with code ${code}.`);
+        // fail fast once the browser has given up on every route
+        watch = setInterval(() => { if (conn.peerConnection?.iceConnectionState === 'failed') rej(blocked); }, 250);
+      }), CONNECT_TIMEOUT, blocked.message).finally(() => clearInterval(watch));
       this.remote = { peer, conn, inParty: false };
       conn.on('data', (raw) => this.receive(raw));
       conn.on('close', () => {

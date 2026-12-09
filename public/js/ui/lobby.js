@@ -80,7 +80,7 @@ export class LobbyUI {
         else if (!holder) net.send('pickSlot', { pos });
       };
     }
-    net.on('error', (m) => toast(m.msg));
+    net.on('error', (m) => toast(m.msg, Math.max(3200, m.msg.length * 65))); // long messages stay longer
   }
 
   me() { return this.party?.members.find((m) => m.id === this.net.id); }
