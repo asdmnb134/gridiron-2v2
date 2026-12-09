@@ -3,11 +3,14 @@
 //  'p2p' : static hosting (GitHub Pages). The game server code runs inside the page.
 //          "Create Party" makes this browser the host; friends join with the party code over
 //          WebRTC (PeerJS: its public broker only introduces the peers, game data goes
-//          browser to browser). "Play vs Bots" stays entirely offline.
+//          browser to browser). When the networks block a direct connection, messages go
+//          through free public MQTT brokers instead (relay.js). "Play vs Bots" stays offline.
+import { peerLink, hostRelay, findRelay } from './relay.js';
 const PEER_PREFIX = 'gridiron2v2-';
 const PEER_SCRIPT = 'vendor/peerjs/peerjs.min.js';
 const TIMEOUT = 12000;
 const CONNECT_TIMEOUT = 20000; // reaching the host can take a while when it goes through a relay
+const RELAY_GRACE = 3000;      // once the relay answers, give the direct route this long to win
 
 // ---- how browsers find a route to each other (WebRTC ICE) ----
 // STUN servers tell each browser its public address so they can connect directly. That works
@@ -74,8 +77,8 @@ export class Net {
     this.mode = Net.wantsP2P() ? 'p2p' : 'ws';
     this.ws = null;
     this.local = null;    // in-page server: { parties, client }
-    this.host = null;     // while hosting online: { peer, clients: Set }
-    this.remote = null;   // while joined to someone else's party: { peer, conn, inParty }
+    this.host = null;     // while hosting online: { peer, relay, clients: Set<Link> }
+    this.remote = null;   // while joined to someone else's party: { peer, conn: Link, via, inParty }
     this.busy = false;    // a create/join is in progress
     this.id = null;
     this.offset = 0;      // serverTime - localTime (seconds)
@@ -208,30 +211,43 @@ export class Net {
   }
 
   // ---- hosting: friends' browsers become clients of this page's server ----
+  // Guests reach the host directly over WebRTC (PeerJS) or through the MQTT relay.
   async createOnline(name) {
     if (this.busy) return;
     this.busy = true;
     this.leaveAll();
     const parties = this.local.parties;
+    let peer = null, relay = null, code;
     try {
-      const Peer = await withTimeout(loadPeerJS(), TIMEOUT, 'Could not load the online library.');
-      let peer, code;
-      for (let attempt = 0; attempt < 3 && !peer; attempt++) {
+      const Peer = await withTimeout(loadPeerJS(), TIMEOUT, 'Could not load the online library.').catch(() => null);
+      const ice = await iceServers();
+      for (let attempt = 0; attempt < 3 && !peer && !relay; attempt++) {
         code = parties.newCode();
-        const p = new Peer(PEER_PREFIX + code, peerOptions(await iceServers()));
-        try {
-          await withTimeout(new Promise((res, rej) => { p.once('open', res); p.once('error', rej); }), TIMEOUT, 'The online service did not answer.');
-          peer = p;
-        } catch (e) {
-          p.destroy();
-          if (e?.type !== 'unavailable-id') throw e;
+        const relayP = hostRelay(code, (link) => this.attachGuest(link)).catch(() => null);
+        let taken = false;
+        if (Peer) {
+          const p = new Peer(PEER_PREFIX + code, peerOptions(ice));
+          try {
+            await withTimeout(new Promise((res, rej) => { p.once('open', res); p.once('error', rej); }), TIMEOUT, 'The online service did not answer.');
+            peer = p;
+          } catch (e) {
+            p.destroy();
+            taken = e?.type === 'unavailable-id';
+            if (!taken) console.warn('direct hosting unavailable', e?.type || e?.message);
+          }
         }
+        relay = await relayP;
+        if (taken) { relay?.close(); relay = null; }
       }
-      if (!peer) throw new Error('Could not get a party code.');
-      this.host = { peer, clients: new Set() };
-      peer.on('connection', (conn) => this.acceptPeer(conn));
-      peer.on('disconnected', () => { if (this.host?.peer === peer && !peer.destroyed) peer.reconnect(); });
-      peer.on('error', (e) => console.warn('peer error', e?.type, e));
+      if (!peer && !relay) throw new Error('no online service answered');
+      // the guest handlers check this.host, so set it before anyone can arrive
+      this.host = { peer, relay, clients: new Set() };
+      if (peer) {
+        peer.on('connection', (conn) => this.acceptPeer(conn));
+        peer.on('disconnected', () => { if (this.host?.peer === peer && !peer.destroyed) peer.reconnect(); });
+        peer.on('error', (e) => console.warn('peer error', e?.type, e));
+      }
+      console.info(`hosting ${code}: direct ${peer ? 'on' : 'off'}, relay brokers ${relay?.brokers ?? 0}`);
       const keep = parties.newCode;
       parties.newCode = () => code;
       this.toLocal('hello', { name });
@@ -239,7 +255,9 @@ export class Net {
       parties.newCode = keep;
     } catch (e) {
       console.warn('hosting failed', e);
-      this.emit('error', { msg: `Couldn't go online (${e?.type || e?.message || 'unknown error'}). Playing offline vs bots instead.` });
+      peer?.destroy(); relay?.close();
+      this.host = null;
+      this.emit('error', { msg: "Couldn't go online (no internet connection, or the online services are blocked). Playing offline vs bots instead." });
       this.toLocal('hello', { name });
       this.toLocal('createParty');
     } finally {
@@ -248,22 +266,29 @@ export class Net {
   }
 
   acceptPeer(conn) {
+    if (!this.host) return conn.close();
+    conn.on('open', () => this.attachGuest(peerLink(conn)));
+  }
+
+  // a guest arrived (over either route): make it a client of the in-page server
+  attachGuest(link) {
     const host = this.host;
-    if (!host) return conn.close();
+    if (!host) return link.close();
     const client = {
       id: 'p' + Math.random().toString(36).slice(2, 9),
       name: 'Player',
       party: null,
       rtt: 0.05,
       ws: {
-        get readyState() { return conn.open ? 1 : 3; },
-        send(raw) { try { conn.send(raw); } catch { /* channel closing */ } },
+        get readyState() { return link.open ? 1 : 3; },
+        send(raw) { link.send(raw); },
       },
       send(type, data) { this.ws.send(JSON.stringify({ type, ...data })); },
     };
     const parties = this.local.parties;
-    conn.on('open', () => { host.clients.add(conn); client.send('welcome', { id: client.id }); });
-    conn.on('data', (raw) => {
+    host.clients.add(link);
+    link.onclose = () => { host.clients.delete(link); parties.disconnect(client); };
+    link.setOnData((raw) => {
       let msg;
       try { msg = JSON.parse(raw); } catch { return; }
       if (!msg || typeof msg.type !== 'string') return;
@@ -279,61 +304,94 @@ export class Net {
       }
       try { parties.handle(client, msg); } catch (e) { console.error('host handler error', e); }
     });
-    const gone = () => { host.clients.delete(conn); parties.disconnect(client); };
-    conn.on('close', gone);
-    conn.on('error', gone);
+    client.send('welcome', { id: client.id });
   }
 
   stopHosting() {
     if (!this.host) return;
-    const { peer, clients } = this.host;
+    const { peer, relay, clients } = this.host;
     this.host = null;
-    for (const c of clients) try { c.close(); } catch { /* already closed */ }
-    peer.destroy();
+    for (const c of [...clients]) c.close();
+    peer?.destroy();
+    relay?.close();
   }
 
   // ---- joining a friend's party ----
+  // Try the direct route and the relay at the same time; prefer direct when both work.
   async joinOnline(code, name) {
     if (this.busy) return;
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!code) return this.emit('error', { msg: 'Type the party code first.' });
     if (code === this.local?.client.party?.code) return;
     this.busy = true;
     this.leaveAll();
-    let peer;
+    this.emit('connecting', { code });
+    let peer = null;
+    const relay = findRelay(code);
     try {
-      const Peer = await withTimeout(loadPeerJS(), TIMEOUT, 'Could not load the online library.');
       const ice = await iceServers();
-      peer = new Peer(peerOptions(ice));
-      await withTimeout(new Promise((res, rej) => { peer.once('open', res); peer.once('error', rej); }), TIMEOUT, 'The online service did not answer.');
-      const conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'raw' });
-      // The broker answers fast when the code doesn't exist (peer-unavailable). Anything else
-      // that fails or times out means the two computers found no route to each other.
-      const blocked = new Error(ice.hasRelay
-        ? 'Could not connect to the host. A firewall may be blocking the game: try another network.'
-        : 'Found the party, but your two networks block direct connections (common on school or work Wi-Fi). Online play needs a relay server for this.');
-      let watch;
-      await withTimeout(new Promise((res, rej) => {
-        conn.once('open', res);
-        conn.once('error', () => rej(blocked));
-        peer.once('error', rej);
-        // fail fast once the browser has given up on every route
-        watch = setInterval(() => { if (conn.peerConnection?.iceConnectionState === 'failed') rej(blocked); }, 250);
-      }), CONNECT_TIMEOUT, blocked.message).finally(() => clearInterval(watch));
-      this.remote = { peer, conn, inParty: false };
-      conn.on('data', (raw) => this.receive(raw));
-      conn.on('close', () => {
-        if (this.remote?.conn !== conn) return;
+      const direct = (async () => {
+        const Peer = await withTimeout(loadPeerJS(), TIMEOUT, 'Could not load the online library.');
+        peer = new Peer(peerOptions(ice));
+        await withTimeout(new Promise((res, rej) => { peer.once('open', res); peer.once('error', rej); }), TIMEOUT, 'The online service did not answer.');
+        const conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'raw' });
+        const blocked = Object.assign(new Error('blocked'), { blocked: true });
+        let watch;
+        await withTimeout(new Promise((res, rej) => {
+          conn.once('open', res);
+          conn.once('error', () => rej(blocked));
+          peer.once('error', rej);
+          // fail fast once the browser has given up on every route
+          watch = setInterval(() => { if (conn.peerConnection?.iceConnectionState === 'failed') rej(blocked); }, 250);
+        }), CONNECT_TIMEOUT, 'blocked').catch((e) => { throw e.message === 'blocked' ? blocked : e; }).finally(() => clearInterval(watch));
+        return conn;
+      })();
+      const route = await new Promise((resolve, reject) => {
+        let dErr = null, rErr = null, found = null, grace = null;
+        const done = (v) => { clearTimeout(grace); resolve(v); };
+        direct.then((conn) => done({ conn }), (e) => {
+          dErr = e;
+          if (found) done({ found }); else if (rErr) reject({ dErr, rErr });
+        });
+        relay.promise.then((f) => {
+          found = f;
+          if (dErr) done({ found }); else grace = setTimeout(() => done({ found }), RELAY_GRACE);
+        }, (e) => { rErr = e; if (dErr) reject({ dErr, rErr }); });
+      });
+      let link, via;
+      if (route.conn) {
+        relay.cancel();
+        relay.promise.then((f) => f.cancel(), () => {});
+        link = peerLink(route.conn);
+        via = 'direct';
+      } else {
+        peer?.destroy(); peer = null;
+        link = route.found.accept();
+        via = 'relay';
+      }
+      this.remote = { peer, conn: link, via, inParty: false };
+      console.info('joined ' + code + ' via ' + via);
+      link.setOnData((raw) => this.receive(raw));
+      link.onclose = () => {
+        if (this.remote?.conn !== link) return;
         const wasIn = this.remote.inParty;
         this.dropRemote();
         if (wasIn) this.emit('error', { msg: 'Lost the connection to the party host.' });
-      });
-      peer.on('disconnected', () => { /* the data channel keeps working without the broker */ });
+      };
+      peer?.on('disconnected', () => { /* the data channel keeps working without the broker */ });
       this.startPings();
       this.send('hello', { name });
       this.send('joinParty', { code });
     } catch (e) {
+      relay.cancel();
       peer?.destroy();
-      const msg = e?.type === 'peer-unavailable' ? `No party found with code ${code}.` : (e?.message || `Couldn't reach party ${code}.`);
+      const { dErr, rErr } = e?.dErr || e?.rErr ? e : { dErr: e, rErr: null };
+      let msg;
+      if (rErr?.code === 'no-host' && !dErr?.blocked) msg = `No party found with code ${code}.`;
+      else if (dErr?.type === 'peer-unavailable') msg = `No party found with code ${code}.`;
+      else if (dErr?.blocked) msg = "Found the party but couldn't connect to it: your networks block direct connections and the relay servers did not answer. Try again, or try another network.";
+      else msg = "Couldn't reach the online services. Check your internet connection (some school networks block online games).";
+      console.warn('join failed', dErr, rErr);
       this.emit('error', { msg });
     } finally {
       this.busy = false;
@@ -344,8 +402,8 @@ export class Net {
     if (!this.remote) return;
     const { peer, conn } = this.remote;
     this.remote = null;
-    try { conn.close(); } catch { /* closed */ }
-    peer.destroy();
+    conn.close();
+    peer?.destroy();
     this.useLocalClock();
     this.emit('party', { party: null });
   }
@@ -364,10 +422,10 @@ export class Net {
     }
     if (this.remote) {
       if (type === 'leaveParty') {
-        try { this.remote.conn.send(JSON.stringify({ type })); } catch { /* closing */ }
+        this.remote.conn.send(JSON.stringify({ type }));
         return this.dropRemote();
       }
-      try { this.remote.conn.send(JSON.stringify({ type, ...data })); } catch { /* closing */ }
+      this.remote.conn.send(JSON.stringify({ type, ...data }));
       return;
     }
     if (!this.local || type === 'ping') return;

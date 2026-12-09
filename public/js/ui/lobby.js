@@ -33,7 +33,7 @@ export class LobbyUI {
       hello();
       const p2p = o?.mode === 'p2p';
       $('conn-status').textContent = p2p
-        ? 'Online: create a party and send friends the code, or join theirs. Your browsers connect directly.'
+        ? 'Online: create a party and send friends the code, or join theirs. Your browsers connect directly, or through a relay when a network blocks that.'
         : 'Connected';
       $('btn-find').classList.toggle('hidden', p2p);
       $('btn-bots').classList.toggle('hidden', !p2p);
@@ -80,6 +80,9 @@ export class LobbyUI {
         else if (!holder) net.send('pickSlot', { pos });
       };
     }
+    net.on('connecting', (m) => toast(`Looking for party ${m.code}…`, 9000));
+    // joined: clear the "looking" message
+    net.on('party', (m) => { if (m.party && $('toast').textContent.startsWith('Looking for party')) $('toast').classList.add('hidden'); });
     net.on('error', (m) => toast(m.msg, Math.max(3200, m.msg.length * 65))); // long messages stay longer
   }
 
@@ -91,7 +94,7 @@ export class LobbyUI {
     $('party-code').textContent = party.code;
     $('party-kind').textContent = this.net.hosting
       ? 'Online party hosted in your browser: share the code. Keep this tab open during the match.'
-      : this.net.remote ? 'Online party: connected to the host'
+      : this.net.remote ? (this.net.remote.via === 'relay' ? 'Online party: connected to the host through a relay server (your networks block a direct link)' : 'Online party: connected directly to the host')
       : this.net.mode === 'p2p' ? 'Offline party: play with bots'
       : party.isPublic ? 'Public party (Find Party)' : 'Private party: share the code';
     const byId = new Map(party.members.map((m) => [m.id, m]));
